@@ -1,0 +1,166 @@
+// --- Human Following Robot with L298N Motor Driver + Servo Scanning ---
+
+#include <Servo.h>
+
+// --- Pin definitions ---
+#define TRIG_PIN A4
+#define ECHO_PIN A5
+#define IR_LEFT 12
+#define IR_RIGHT 11
+#define SERVO_PIN 6
+  int distance ;
+// L298N Motor Driver Pins
+#define ENA A2
+#define IN1 3
+#define IN2 2
+#define IN3 4
+#define IN4 5
+#define ENB A3
+
+// --- Settings ---
+int speedVal = 180;     // Motor speed (0–255)
+int followDist = 15;    // Distance threshold in cm
+
+Servo myServo;
+int servoPos = 90;      // Servo starting position
+
+// --- Motor control functions ---
+void forward() {
+  analogWrite(ENA, speedVal);
+  analogWrite(ENB, speedVal);
+  digitalWrite(IN1, HIGH);
+  digitalWrite(IN2, LOW);
+  digitalWrite(IN3, LOW);
+  digitalWrite(IN4, HIGH);
+}
+
+void backward() {
+  analogWrite(ENA, speedVal);
+  analogWrite(ENB, speedVal);
+  digitalWrite(IN1, LOW);
+  digitalWrite(IN2, HIGH);
+  digitalWrite(IN3, HIGH);
+  digitalWrite(IN4, LOW);
+}
+
+void rightTurn() {
+  analogWrite(ENA, speedVal);
+  analogWrite(ENB, speedVal);
+  digitalWrite(IN1, LOW);
+  digitalWrite(IN2, HIGH);
+  digitalWrite(IN3, LOW);
+  digitalWrite(IN4, HIGH);
+}
+
+void leftTurn() {
+  analogWrite(ENA, speedVal);
+  analogWrite(ENB, speedVal);
+  digitalWrite(IN1, HIGH);
+  digitalWrite(IN2, LOW);
+  digitalWrite(IN3, HIGH);
+  digitalWrite(IN4, LOW);
+}
+
+void stopMotors() {
+  analogWrite(ENA, 0);
+  analogWrite(ENB, 0);
+}
+
+// --- Ultrasonic distance function ---
+long getDistance() {
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+
+  long duration = pulseIn(ECHO_PIN, HIGH, 20000); // 20ms timeout
+  long distance = duration * 0.034 / 2; // convert to cm
+  return distance;
+}
+
+// --- Servo scanning routine ---
+void scanServo() {
+  for (servoPos = 90; servoPos <= 180 && distance>20; servoPos += 2) {
+    myServo.write(servoPos);
+    delay(15);
+     distance = getDistance();
+  }
+  for (servoPos = 180; servoPos >= 0&& distance>20; servoPos -= 2) {
+    myServo.write(servoPos);
+    delay(15);
+    distance = getDistance();
+  }
+  for (servoPos = 0; servoPos <= 90&& distance>20; servoPos += 2) {
+    myServo.write(servoPos);
+    delay(15);
+    distance = getDistance();
+  }
+}
+
+void setup() {
+  // Motor pins
+  pinMode(ENA, OUTPUT);
+  pinMode(ENB, OUTPUT);
+  pinMode(IN1, OUTPUT);
+  pinMode(IN2, OUTPUT);
+  pinMode(IN3, OUTPUT);
+  pinMode(IN4, OUTPUT);
+
+  // Sensor pins
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+  pinMode(IR_LEFT, INPUT);
+  pinMode(IR_RIGHT, INPUT);
+
+  // Servo setup
+  myServo.attach(SERVO_PIN);
+  myServo.write(90); // center position
+
+  Serial.begin(9600);
+  Serial.println("Human Following Robot Ready (L298N + Servo)");
+
+  // Run scanning sweep once at startup
+  scanServo();
+
+  stopMotors();
+}
+
+void loop() {
+  delay(50);
+
+  distance = getDistance();
+  int leftIR = !digitalRead(IR_LEFT);   // invert to match logic
+  int rightIR = !digitalRead(IR_RIGHT);
+
+  Serial.print("Distance: ");
+  Serial.println(distance);
+  Serial.print("Left IR: ");
+  Serial.println(leftIR);
+  Serial.print("Right IR: ");
+  Serial.println(rightIR);
+
+  // --- Decision making ---
+  if ((distance > 1) && (distance < followDist)) {
+    // Move Forward
+    forward();
+  }
+  else if ((rightIR == 1) && (leftIR == 0)) {
+    // Turn Right
+    rightTurn();
+    delay(200);
+    stopMotors();
+  }
+  else if ((rightIR == 0) && (leftIR == 1)) {
+    // Turn Left
+    leftTurn();
+    delay(200);
+    stopMotors();
+  }
+  else if (distance > followDist) {
+    // Stop when no human in range
+    stopMotors();
+    // Look around with servo to re-detect human
+    scanServo();
+  }
+}
